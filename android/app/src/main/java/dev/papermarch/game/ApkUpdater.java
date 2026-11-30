@@ -2,11 +2,10 @@
 package dev.papermarch.game;
 
 import android.app.Activity;
-import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
-import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.net.Uri;
@@ -33,7 +32,13 @@ import java.util.Set;
 
 /**
  * Downloads the latest GitHub release's APK, checks it (size, SHA-256, same app, same signing key, newer version
- * code) and hands it to Android's installer, which asks the user to confirm. No browser, no storage permission.
+ * code) and opens it in Android's own installer (ACTION_VIEW through ApkProvider). No browser, no storage permission.
+ *
+ * Why not a PackageInstaller session: the owner, 2026-11-30, "the android updater doesn't seem to successfully
+ * re-launch the app after an update". Android kills the app when it replaces it and blocks every way for the app to
+ * start itself again (the session's success broadcast, MY_PACKAGE_REPLACED: background activity starts; Kitten Snacks
+ * tried them all on API 35). Android's installer screen ends on "App installed" with an Open button that relaunches
+ * the game, so the updater hands the file to that screen (the fix ported from Kitten Snacks).
  */
 public final class ApkUpdater {
     public interface Listener {
@@ -85,7 +90,14 @@ public final class ApkUpdater {
                 if (!sha256(apk).equals(want)) throw new IOException("the checksum does not match");
                 String why = verify(app, apk);
                 if (why != null) throw new IOException(why);
-                install(app, apk);   // the installer's dialog follows through ApkInstallReceiver
+                MAIN.post(() -> {
+                    try {
+                        openInstaller(app, apk);
+                        l.onProgress(-1f);   // the pill is free again if the user backs out of the installer
+                    } catch (ActivityNotFoundException e) {
+                        failed("no installer on this phone");
+                    }
+                });
             } catch (Exception e) {
                 apk.delete();
                 failed(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
@@ -95,7 +107,7 @@ public final class ApkUpdater {
         }, "apk-updater").start();
     }
 
-    /** Also called by ApkInstallReceiver when the installer gives up. */
+    /** The download or its checks failed: the listener hears it, or a Toast says it. */
     static void failed(String reason) {
         MAIN.post(() -> {
             Listener l = listener;
@@ -130,22 +142,10 @@ public final class ApkUpdater {
         return out;
     }
 
-    private static void install(Context c, File apk) throws IOException {
-        PackageInstaller installer = c.getPackageManager().getPackageInstaller();
-        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-        params.setAppPackageName(c.getPackageName());
-        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
-        int id = installer.createSession(params);
-        try (PackageInstaller.Session session = installer.openSession(id)) {
-            try (OutputStream out = session.openWrite("update.apk", 0, apk.length()); InputStream in = new FileInputStream(apk)) {
-                byte[] buf = new byte[64 * 1024];
-                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-                session.fsync(out);
-            }
-            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
-            PendingIntent done = PendingIntent.getBroadcast(c, id, new Intent(c, ApkInstallReceiver.class), flags);
-            session.commit(done.getIntentSender());
-        }
+    private static void openInstaller(Context c, File apk) {
+        c.startActivity(new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(ApkProvider.uri(c, apk), "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     private static HttpURLConnection open(String url) throws IOException {

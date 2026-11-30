@@ -48,9 +48,12 @@ only through an uninstall. To test beside a GitHub build, build the dev APK with
   sent but the request; no answer means no button. This is the only use of the INTERNET permission.
 - While that number is higher than the build's own, the title card shows a gold `UPDATE: BUILD <n>` pill (and PAUSE
   shows it too). A tap downloads the APK in the game with its progress on the pill, checks its size, its SHA-256, the
-  package, a higher `versionCode` and the same signing key, and hands it to Android's installer ("Do you want to update
-  this app?"). The permission it needs (`REQUEST_INSTALL_PACKAGES`) and its receiver are in
-  `android/app/src/github/AndroidManifest.xml`, merged only into a release built with a build number.
+  package, a higher `versionCode` and the same signing key, and opens it in Android's own installer (`ACTION_VIEW`
+  through `ApkProvider`, a read-only content provider for `cache/updates`): "Do you want to update this app?", then
+  "App installed" with an **Open** button that starts the new build. Android does not let an app start itself again
+  after it is replaced (2026-11-30, ported from Kitten Snacks), so that Open button is the relaunch. The permission
+  (`REQUEST_INSTALL_PACKAGES`) and the provider are in `android/app/src/github/AndroidManifest.xml`, merged only into
+  a release built with a build number.
 - `--picture home_update` shows the pill as if GitHub had build 999.
 - A build for the Play store must not have it: build it without `PM_BUILD_NUMBER`.
 

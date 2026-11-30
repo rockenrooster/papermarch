@@ -243,6 +243,17 @@ for full screen at the first touch on a phone (portrait where the browser allows
 hint). Checked on the live site in headless Chrome: the flow test 27/27, level 1 won by touch, NEXT, the save kept. The
 local LAN server is stopped (the owner asked). Netlify is still not used.
 
+## 2026-11-30: the updater relaunches the game
+
+The owner: "the android updater doesn't seem to successfully re-launch the app after an update", then "the android
+updater has been fixed in Kitten Snacks (Crumbkins), port the fixes over and test". Android kills an app when it replaces
+it and blocks every way for the app to start itself again (Kitten Snacks tried them on API 35), and the PackageInstaller
+session left the user on the home screen. The updater now opens the checked APK in Android's own installer (`ACTION_VIEW`
+through `ApkProvider`, a small read-only content provider for `cache/updates`, since the game has no androidx), which
+ends on "App installed" with **Open**. `ApkInstallReceiver` is gone. Tested on the Android 15 emulator with real taps: a
+signed build 30 showed UPDATE: BUILD 34, downloaded and checked it, "Do you want to update this app?", Update, "App
+installed", Open, and PAPERMARCH build 34 came to the front.
+
 ## Status
 
 | Part | Status |
